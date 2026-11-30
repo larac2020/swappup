@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Mail, MapPin, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { readOnboardedFromUser } from "@/lib/onboardingStatus";
 
 const LS_KEY = "swappup_tour_complete";
 const BELL_STEP_INDEX = 2;
@@ -47,15 +48,21 @@ export function ProductTour() {
     enabled: !!user?.id,
   });
 
-  // Auto-start only on /home, only once per user
+  // Auto-start only on /home, only once per user.
+  // profiles.tour_completed_at is the ONLY thing that decides. The local flag is
+  // a cache that sign-out clears; it is never consulted to start or block the tour.
   useEffect(() => {
-    if (!user || !profile) return;
+    if (!user || !profile) return; // wait for the authoritative value
     if (location.pathname !== "/home") return;
-    const localDone = localStorage.getItem(LS_KEY) === "1";
-    const dbDone = !!(profile as any)?.tour_completed_at;
-    const onboardingDone = localStorage.getItem("flyswap_onboarding_complete") === "true";
+    if ((profile as any)?.tour_completed_at) {
+      try { localStorage.setItem(LS_KEY, "1"); } catch { /* ignore */ }
+      return;
+    }
+    // Only tour users who have finished setup (account flag, survives sign-out;
+    // the local onboarding flag is kept as a same-session fallback).
+    const onboardingDone =
+      readOnboardedFromUser(user) || localStorage.getItem("flyswap_onboarding_complete") === "true";
     if (!onboardingDone) return;
-    if (localDone || dbDone) return;
     // Delay slightly so target elements have mounted
     const id = setTimeout(() => {
       setStepIndex(0);
@@ -82,6 +89,7 @@ export function ProductTour() {
       {
         target: "body",
         placement: "center",
+        styles: { overlay: { backgroundColor: "rgba(8, 10, 16, 0.78)" } },
         title: t("tourWelcomeTitle"),
         content: t("tourWelcomeBody"),
         disableBeacon: true,
@@ -321,10 +329,21 @@ export function ProductTour() {
             overlayColor: "rgba(8, 10, 16, 0.78)",
             zIndex: 10000,
           },
+          // react-joyride 2.9.3 draws the cut-out as a gray child of an overlay
+          // with mix-blend-mode: hard-light, so the spotlight border is blended
+          // into the dark page and shows as a dull dark-red box. Instead, make the
+          // overlay a plain transparent layer and paint the dimming with the
+          // spotlight's own box-shadow, so the amber ring renders in true colour.
+          overlay: {
+            backgroundColor: "transparent",
+            mixBlendMode: "normal",
+          },
           spotlight: {
+            backgroundColor: "transparent",
             borderRadius: 12,
-            border: "2px solid hsl(38 92% 55%)",
-            boxShadow: "0 0 0 4px hsla(38, 92%, 55%, 0.25)",
+            border: "3px solid hsl(38 92% 55%)",
+            boxShadow:
+              "0 0 0 9999px rgba(8, 10, 16, 0.78), 0 0 18px 4px hsla(38, 92%, 55%, 0.55)",
           },
         }}
         spotlightPadding={6}
